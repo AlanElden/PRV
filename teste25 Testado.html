@@ -1,0 +1,302 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PCM CONSAG - Offline Ready</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root { --ag-blue: #002d57; --ag-yellow: #ffb400; --ag-green: #28a745; --ag-grey: #6c757d; --bg: #f4f7f9; }
+        body { font-family: 'Segoe UI', Tahoma, sans-serif; margin: 0; background: var(--bg); color: #333; }
+        
+        /* Interface */
+        header { background: var(--ag-blue); color: white; padding: 1rem; display: flex; flex-direction: column; align-items: center; text-align: center; }
+        header img { height: 35px; margin-bottom: 8px; }
+        @media(min-width: 768px) { header { flex-direction: row; justify-content: space-between; text-align: left; } }
+        
+        #sync-bar { background: #333; color: white; text-align: center; font-size: 11px; padding: 6px; font-weight: bold; transition: 0.3s; }
+        .sync-active { background: var(--ag-green) !important; }
+        .sync-loading { background: var(--ag-yellow) !important; color: black; }
+        .sync-offline { background: #b91c1c !important; }
+
+        nav { display: flex; background: white; position: sticky; top: 0; z-index: 1000; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        .tab-btn { flex: 1; border: none; background: none; padding: 15px; font-weight: bold; color: var(--ag-grey); cursor: pointer; border-bottom: 3px solid transparent; }
+        .tab-btn.active { color: var(--ag-blue); border-bottom-color: var(--ag-yellow); }
+
+        .container { padding: 15px; max-width: 1200px; margin: auto; }
+        .hidden { display: none; }
+
+        /* Dashboard */
+        .efficiency-card { background: white; padding: 20px; border-radius: 8px; margin-bottom: 20px; text-align: center; box-shadow: 0 2px 5px rgba(0,0,0,0.05); border-top: 4px solid var(--ag-green); }
+        .progress-bg { background: #eee; border-radius: 10px; height: 12px; margin: 10px 0; overflow: hidden; }
+        .progress-fill { background: var(--ag-green); height: 100%; width: 0%; transition: width 0.8s; }
+
+        /* Calendário em Grade Otimizada */
+        .date-group { margin-bottom: 35px; }
+        .date-header { background: var(--ag-blue); color: white; padding: 8px 20px; border-radius: 20px; margin-bottom: 15px; display: inline-block; font-size: 14px; font-weight: bold; }
+        
+        .equip-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 15px; }
+        
+        .equip-card { background: white; border-radius: 8px; padding: 15px; border-top: 5px solid var(--ag-blue); box-shadow: 0 2px 8px rgba(0,0,0,0.08); display: flex; flex-direction: column; }
+        .equip-card-head { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 5px; font-weight: bold; font-size: 13px; color: var(--ag-blue); border-bottom: 1px solid #eee; padding-bottom: 8px; margin-bottom: 10px; }
+        .equip-card-details { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; font-size: 11px; color: #555; flex-grow: 1; }
+        
+        select { width: 100%; padding: 10px; border-radius: 4px; border: 1px solid #ccc; font-weight: bold; margin-top: 12px; cursor: pointer; font-size: 12px; }
+        .sel-EXECUTADA { background: #d4edda; color: #155724; border-color: #c3e6cb; }
+        .sel-PENDENTE { background: #fff3cd; color: #856404; border-color: #ffeeba; }
+        .sel-POSTERGADA { background: #e2e3e5; color: #383d41; border-color: #d6d8db; }
+
+        /* Tabela Lista Geral */
+        .table-wrap { overflow-x: auto; background: white; border-radius: 8px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; min-width: 900px; }
+        th { background: #f8f9fa; padding: 12px; text-align: left; border-bottom: 2px solid #dee2e6; color: var(--ag-blue); }
+        td { padding: 12px; border-bottom: 1px solid #eee; }
+
+        #loader { text-align: center; padding: 60px; font-weight: bold; color: var(--ag-blue); }
+    </style>
+</head>
+<body>
+
+<div id="sync-bar">INICIALIZANDO PCM...</div>
+
+<header>
+    <img src="https://i.im.ge/eeVXE1/logo_AG.jpg" alt="AG">
+    <div>
+        <h2 style="margin:0; font-size: 1.2rem;">PCM CONSAG</h2>
+        <small id="storage-status">Verificando banco de dados local...</small>
+    </div>
+</header>
+
+<nav>
+    <button class="tab-btn active" onclick="showTab('dash')">DASHBOARD</button>
+    <button class="tab-btn" onclick="showTab('cal')">CALENDÁRIO</button>
+    <button class="tab-btn" onclick="showTab('list')">LISTA GERAL</button>
+</nav>
+
+<div class="container">
+    <div id="loader">Lendo informações oficiais...</div>
+
+    <div id="dash" class="tab-content hidden">
+        <div class="efficiency-card">
+            <span style="font-weight: bold; color: var(--ag-grey); font-size: 12px;">EFICIÊNCIA DE PROGRAMAÇÃO</span>
+            <div class="progress-bg"><div id="eff-fill" class="progress-fill"></div></div>
+            <h2 id="eff-text" style="margin:0; color: var(--ag-green)">0%</h2>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; align-items: start;">
+            <div style="background: white; padding: 15px; border-radius: 8px; text-align: center; box-shadow: 0 2px 5px rgba(0,0,0,0.05);">
+                <canvas id="chartPCM"></canvas>
+            </div>
+            <div id="kpi-list" style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+            </div>
+        </div>
+    </div>
+
+    <div id="cal" class="tab-content hidden">
+        <div id="calendar-render"></div>
+    </div>
+
+    <div id="list" class="tab-content hidden">
+        <input type="text" id="searchInput" placeholder="Buscar por apelido, OS ou modelo..." style="width:100%; padding:14px; border-radius:8px; border:1px solid #ccc; margin-bottom:15px; box-sizing:border-box;">
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr><th>Data</th><th>Apelido</th><th>Tipo Equip.</th><th>Modelo</th><th>OS</th><th>Ciclo</th><th>Solic.</th><th>Status</th></tr>
+                </thead>
+                <tbody id="table-render"></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script>
+    const API_URL = "https://script.google.com/macros/s/AKfycbwo7aHVUaEAWYylh_9Q7o92kf_ztS3jp4MKWVtGCKdQwKRDcyeR-MchCPCfpkMJxfWmqg/exec";
+    let pcmData = [];
+
+    function formatAppDate(d) {
+        if (!d) return "S/D";
+        let dateObj = new Date(d);
+        if (isNaN(dateObj.getTime())) return d;
+        return dateObj.toLocaleDateString('pt-BR');
+    }
+
+    // CARREGA DADOS DO LOCALSTORAGE IMEDIATAMENTE AO ABRIR (MODO OFFLINE FIRST)
+    function loadLocalData() {
+        const local = localStorage.getItem('pcm_consag_db');
+        if (local) {
+            pcmData = JSON.parse(local);
+            renderAll();
+            document.getElementById('loader').classList.add('hidden');
+            document.getElementById('dash').classList.remove('hidden');
+            document.getElementById('sync-bar').innerText = "EXIBINDO DADOS LOCAIS (OFFLINE)";
+            document.getElementById('sync-bar').classList.add('sync-offline');
+            document.getElementById('storage-status').innerText = "Última cópia salva carregada.";
+        }
+    }
+
+    async function loadData() {
+        const syncBar = document.getElementById('sync-bar');
+        try {
+            const response = await fetch(API_URL);
+            const data = await response.json();
+            
+            // SOBRESCREVE: Se a internet estiver ok, limpa o antigo e salva a nova "verdade" da planilha
+            pcmData = data.filter(i => i["Ordem"]).map(i => ({
+                ...i,
+                "Data planejada": formatAppDate(i["Data planejada"]),
+                "Status": String(i["Status"] || "PENDENTE").toUpperCase().trim()
+            }));
+
+            // Salva no LocalStorage
+            localStorage.setItem('pcm_consag_db', JSON.stringify(pcmData));
+
+            document.getElementById('loader').classList.add('hidden');
+            document.getElementById('dash').classList.remove('hidden');
+            syncBar.innerText = `SINCRO: ${pcmData.length} REGISTROS ATUALIZADOS`;
+            syncBar.className = "sync-active";
+            document.getElementById('storage-status').innerText = "Sincronizado com a planilha oficial.";
+            
+            renderAll();
+        } catch (e) {
+            console.log("Falha na rede. Mantendo dados locais.");
+            if (!localStorage.getItem('pcm_consag_db')) {
+                document.getElementById('loader').innerText = "Erro: Sem conexão e sem dados locais.";
+            }
+        }
+    }
+
+    async function syncStatusUpdate(ordem, novoStatus) {
+        const bar = document.getElementById('sync-bar');
+        bar.innerText = "GRAVANDO STATUS...";
+        bar.className = "sync-loading";
+        
+        // 1. Atualiza localmente imediato (Sobrescreve o item no arquivo local)
+        const idx = pcmData.findIndex(i => i.Ordem == ordem);
+        if(idx !== -1) {
+            pcmData[idx].Status = novoStatus;
+            localStorage.setItem('pcm_consag_db', JSON.stringify(pcmData));
+            renderAll();
+        }
+
+        // 2. Tenta enviar para a nuvem
+        try {
+            await fetch(API_URL, {
+                method: 'POST',
+                mode: 'no-cors',
+                body: JSON.stringify({ ordem, status: novoStatus })
+            });
+            
+            setTimeout(() => {
+                bar.innerText = "PLANILHA ATUALIZADA COM SUCESSO";
+                bar.className = "sync-active";
+            }, 800);
+        } catch (e) {
+            bar.innerText = "SALVO NO DISPOSITIVO (SEM SINAL)";
+            bar.className = "sync-offline";
+        }
+    }
+
+    function renderAll() {
+        const total = pcmData.length;
+        const ex = pcmData.filter(i => i.Status === 'EXECUTADA').length;
+        const pe = pcmData.filter(i => i.Status === 'PENDENTE').length;
+        const po = pcmData.filter(i => i.Status === 'POSTERGADA').length;
+        const perc = total > 0 ? Math.round((ex/total)*100) : 0;
+        
+        document.getElementById('eff-fill').style.width = perc + '%';
+        document.getElementById('eff-text').innerText = perc + '%';
+        
+        document.getElementById('kpi-list').innerHTML = `
+            <div class="kpi-card" style="background:white; padding:15px; border-radius:8px; text-align:center; box-shadow:0 2px 5px rgba(0,0,0,0.05);"><span>TOTAL</span><h3>${total}</h3></div>
+            <div class="kpi-card" style="background:white; padding:15px; border-radius:8px; text-align:center; box-shadow:0 2px 5px rgba(0,0,0,0.05); color:var(--ag-green)"><span>EXEC</span><h3>${ex}</h3></div>
+            <div class="kpi-card" style="background:white; padding:15px; border-radius:8px; text-align:center; box-shadow:0 2px 5px rgba(0,0,0,0.05); color:var(--ag-yellow)"><span>PEND</span><h3>${pe}</h3></div>
+            <div class="kpi-card" style="background:white; padding:15px; border-radius:8px; text-align:center; box-shadow:0 2px 5px rgba(0,0,0,0.05); color:var(--ag-grey)"><span>POST</span><h3>${po}</h3></div>
+        `;
+
+        renderChart(ex, pe, po);
+        renderCalendar();
+        renderTable();
+    }
+
+    function renderCalendar() {
+        const container = document.getElementById('calendar-render');
+        const dates = [...new Set(pcmData.map(d => d["Data planejada"]))];
+        
+        container.innerHTML = dates.map(date => `
+            <div class="date-group">
+                <div class="date-header">${date}</div>
+                <div class="equip-grid">
+                    ${pcmData.filter(i => i["Data planejada"] === date).map(item => `
+                        <div class="equip-card">
+                            <div class="equip-card-head">
+                                <span>${item.Apelido}</span>
+                                <span style="font-weight:normal; color:#888; font-size:10px">${item["Tipo Equipamento"]}</span>
+                                <span style="text-align:right">${item.Modelo}</span>
+                            </div>
+                            <div class="equip-card-details">
+                                <span><b>${item["Tipo Solic."]}</b></span>
+                                <span>OS: ${item.Ordem}</span>
+                                <span>Ciclo: ${item.Ciclo}</span>
+                            </div>
+                            <select class="sel-${item.Status}" onchange="syncStatusUpdate('${item.Ordem}', this.value)">
+                                <option value="PENDENTE" ${item.Status==='PENDENTE'?'selected':''}>PENDENTE</option>
+                                <option value="EXECUTADA" ${item.Status==='EXECUTADA'?'selected':''}>EXECUTADA</option>
+                                <option value="POSTERGADA" ${item.Status==='POSTERGADA'?'selected':''}>POSTERGADA</option>
+                            </select>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>
+        `).join('');
+    }
+
+    function renderTable() {
+        const q = document.getElementById('searchInput').value.toLowerCase();
+        const filtered = pcmData.filter(i => 
+            i.Apelido.toLowerCase().includes(q) || i.Ordem.toString().includes(q)
+        );
+
+        document.getElementById('table-render').innerHTML = filtered.map(i => `
+            <tr>
+                <td>${i["Data planejada"]}</td>
+                <td><b>${i.Apelido}</b></td>
+                <td>${i["Tipo Equipamento"]}</td>
+                <td>${i.Modelo}</td>
+                <td>${i.Ordem}</td>
+                <td>${i.Ciclo}</td>
+                <td>${i["Tipo Solic."]}</td>
+                <td style="font-weight:bold; color:${i.Status==='EXECUTADA'?'var(--ag-green)':i.Status==='PENDENTE'?'var(--ag-yellow)':'var(--ag-grey)'}">${i.Status}</td>
+            </tr>
+        `).join('');
+    }
+
+    let chart;
+    function renderChart(ex, pe, po) {
+        const ctx = document.getElementById('chartPCM').getContext('2d');
+        if(chart) chart.destroy();
+        chart = new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+                labels: ['Executadas', 'Pendentes', 'Postergadas'],
+                datasets: [{ data: [ex, pe, po], backgroundColor: ['#28a745', '#ffb400', '#6c757d'] }]
+            },
+            options: { plugins: { legend: { position: 'bottom' } } }
+        });
+    }
+
+    function showTab(id) {
+        document.querySelectorAll('.tab-content').forEach(c => c.classList.add('hidden'));
+        document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+        document.getElementById(id).classList.remove('hidden');
+        event.currentTarget.classList.add('active');
+    }
+
+    document.getElementById('searchInput').oninput = renderTable;
+    
+    // INICIALIZAÇÃO
+    window.onload = () => {
+        loadLocalData(); // Carrega o que já está na memória do celular
+        loadData();      // Tenta buscar atualização na nuvem
+    };
+</script>
+</body>
+</html>
